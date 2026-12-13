@@ -1,0 +1,67 @@
+name: Build tvOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "自定义 Bundle ID（可选，留空默认 com.auralivetv.app）"
+        required: false
+        default: "com.auralivetv.app"
+
+jobs:
+  build-tvos-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & print SDK info
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i appletvos
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Apply custom Bundle ID if provided
+        if: ${{ github.event.inputs.bundle_id != '' }}
+        run: |
+          sed -i '' "s|PRODUCT_BUNDLE_IDENTIFIER: com.auralivetv.app|PRODUCT_BUNDLE_IDENTIFIER: ${{ github.event.inputs.bundle_id }}|g" project.yml
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build Apple TV (arm64) App
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project AuraLiveTV.xcodeproj \
+            -scheme AuraLiveTV \
+            -configuration Release \
+            -sdk appletvos \
+            -destination "generic/platform=tvOS" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            CONFIGURATION_BUILD_DIR="$PWD/build/Release-appletvos"
+
+      - name: Package .ipa for Apple TV sideloading
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/Release-appletvos/AuraLiveTV.app build/ipa/Payload/
+          cd build/ipa
+          zip -r -y ../AuraLiveTV-tvOS.ipa Payload
+          ls -lh ../AuraLiveTV-tvOS.ipa
+
+      - name: Upload tvOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraLiveTV-tvOS-IPA
+          path: build/AuraLiveTV-tvOS.ipa
+          retention-days: 30
